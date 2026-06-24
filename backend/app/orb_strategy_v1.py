@@ -277,34 +277,36 @@ class ORBStrategyEngine:
                         d = dt_class.strptime(day_str, "%Y-%m-%d")
                         # Tuesday weekly option expiry
                         days_to_tuesday = (1 - d.weekday()) % 7
-                        if days_to_tuesday == 0:  # If today is Tuesday, next weekly option is next Tuesday
-                            days_to_tuesday = 7
                         tuesday = d + timedelta(days=days_to_tuesday)
                         
                         # Thursday weekly option expiry
                         days_to_thursday = (3 - d.weekday()) % 7
-                        if days_to_thursday == 0:  # If today is Thursday, next weekly option is next Thursday
-                            days_to_thursday = 7
                         thursday = d + timedelta(days=days_to_thursday)
                         
                         tuesday_str = tuesday.strftime("%Y-%m-%d")
                         thursday_str = thursday.strftime("%Y-%m-%d")
                         
+                        # Sort candidates so that the closer date is checked first
+                        if tuesday < thursday:
+                            primary_str, fallback_str = tuesday_str, thursday_str
+                        else:
+                            primary_str, fallback_str = thursday_str, tuesday_str
+                        
                         # Check which candidate resolves to an actual F&O contract ID
-                        log_info(f"Checking weekly option expiry candidates for {day_str}: Tuesday={tuesday_str}, Thursday={thursday_str}")
+                        log_info(f"Checking weekly option expiry candidates for {day_str} sorted by proximity: Primary={primary_str}, Fallback={fallback_str}")
                         sec_id_test = None
                         if hasattr(provider, "_resolve_option_security_id"):
                             try:
-                                sec_id_test = provider._resolve_option_security_id(symbol, float(selected_ce_strike), "CE", tuesday_str)
+                                sec_id_test = provider._resolve_option_security_id(symbol, float(selected_ce_strike), "CE", primary_str)
                             except Exception:
                                 pass
                         
                         if sec_id_test:
-                            resolved_expiry = tuesday_str
-                            log_info(f"Dynamically resolved weekly expiry date as Tuesday: {resolved_expiry}")
+                            resolved_expiry = primary_str
+                            log_info(f"Dynamically resolved weekly expiry date as primary candidate: {resolved_expiry}")
                         else:
-                            resolved_expiry = thursday_str
-                            log_info(f"Dynamically resolved weekly expiry date as Thursday: {resolved_expiry}")
+                            resolved_expiry = fallback_str
+                            log_info(f"Dynamically resolved weekly expiry date as fallback candidate: {resolved_expiry}")
                         
                     log_info(f"API Pre-fetch Options for {day_str}: ATM Strike={selected_ce_strike}, Expiry={resolved_expiry}")
                     

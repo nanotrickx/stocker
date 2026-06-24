@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Activity, 
   TrendingUp, 
@@ -20,8 +20,11 @@ import {
   Server,
   Zap,
   Pause,
-  Square
+  Square,
+  Bell,
+  BellOff
 } from 'lucide-react';
+import { useDesktopNotifications } from './hooks/useDesktopNotifications';
 import confetti from 'canvas-confetti';
 
 import { Strategy, StrategyInstance, Trade, OptionChainItem, IndicatorCondition, StrategyType } from './types';
@@ -124,6 +127,11 @@ export default function StockerDashboard() {
   ]);
 
   const wsRef = useRef<WebSocket | null>(null);
+  // Tracks position IDs we've already seen to detect new / closed trades
+  const knownPositionIdsRef = useRef<Set<number>>(new Set());
+
+  // Desktop notification hook
+  const desktopNotif = useDesktopNotifications();
 
   // Global theme state
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -271,7 +279,45 @@ export default function StockerDashboard() {
         if (payload.type === 'STREAM_TICK') {
           setSpotPrice(payload.spot_price);
           setOptionChain(payload.option_chain);
-          setPositions(payload.positions);
+
+          // --- Desktop notification: detect new / closed positions ---
+          const incoming: any[] = payload.positions ?? [];
+          const incomingIds = new Set(incoming.map((p: any) => p.id as number));
+          const known = knownPositionIdsRef.current;
+
+          // New positions
+          incoming.forEach((pos: any) => {
+            if (!known.has(pos.id)) {
+              const modeTag = pos.mode?.toUpperCase() === 'LIVE' ? '⚡ LIVE' : '🧪 PAPER';
+              desktopNotif.notify(
+                `📈 ${modeTag} — Order Opened`,
+                {
+                  body: `${pos.symbol ?? 'Unknown'} × ${pos.quantity ?? '?'} lots  |  Entry ₹${pos.entry_price ?? '—'}`,
+                  tag: `open-${pos.id}`,
+                }
+              );
+            }
+          });
+
+          // Closed positions (were known, no longer in active list)
+          known.forEach((id) => {
+            if (!incomingIds.has(id)) {
+              desktopNotif.notify(
+                '🔔 Position Closed',
+                {
+                  body: 'A position was exited. Check the Trade Ledger for details.',
+                  tag: `close-${id}`,
+                }
+              );
+            }
+          });
+
+          // Sync known set
+          knownPositionIdsRef.current = incomingIds as Set<number>;
+
+          setPositions(incoming);
+          // --- End desktop notification logic ---
+
           if (payload.strategy_logs) {
             setStrategyLogs(payload.strategy_logs);
           }
@@ -915,6 +961,9 @@ export default function StockerDashboard() {
           onToggleMobileSidebar={() => setMobileSidebarOpen(prev => !prev)}
           theme={theme}
           onToggleTheme={handleToggleTheme}
+          notifEnabled={desktopNotif.enabled}
+          notifPermission={desktopNotif.permission}
+          onToggleNotif={desktopNotif.toggle}
         />
 
         {!serverHealth && (
@@ -1376,6 +1425,15 @@ export default function StockerDashboard() {
             onTestTelegram={triggerTestTelegram}
             activeBroker={activeBroker}
             onSelectActiveBroker={handleSelectActiveBroker}
+            desktopNotifEnabled={desktopNotif.enabled}
+            desktopNotifPermission={desktopNotif.permission}
+            onToggleDesktopNotif={desktopNotif.toggle}
+            onTestDesktopNotif={() =>
+              desktopNotif.notify('🔔 Stocker Test Notification', {
+                body: 'Desktop alerts are working correctly!',
+                tag: 'test',
+              })
+            }
           />
         )}
       </main>

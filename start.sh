@@ -18,6 +18,7 @@ cleanup() {
   echo -e "\n${YELLOW}Stopping Stocker execution engines and servers...${NC}"
   kill "$BACKEND_PID" 2>/dev/null
   kill "$FRONTEND_PID" 2>/dev/null
+  kill "$PROXY_PID" 2>/dev/null
   echo -e "${GREEN}All servers stopped successfully. Goodbye!${NC}"
   exit 0
 }
@@ -67,12 +68,20 @@ FRONTEND_PID=$!
 
 cd ..
 
+# Starting Unified Proxy
+echo -e "${CYAN}[3/3] Launching Unified Proxy on http://localhost:9000...${NC}"
+rm -f proxy.pid
+nohup node proxy.js > proxy.log 2>&1 &
+PROXY_PID=$!
+echo $! > proxy.pid
+
 echo ""
 echo -e "${GREEN}================================================================${NC}"
 echo -e "${PURPLE}🚀 Stocker Application has successfully launched!${NC}"
 echo -e "${CYAN}👉 Backend REST & WS: ${NC}http://localhost:8000"
 echo -e "${CYAN}👉 Frontend Dashboard: ${NC}http://localhost:5173"
-echo -e "${YELLOW}Press [Ctrl+C] at any time to shutdown both servers cleanly.${NC}"
+echo -e "${CYAN}👉 Unified Proxy:      ${NC}http://localhost:9000"
+echo -e "${YELLOW}Press [Ctrl+C] at any time to shutdown all servers cleanly.${NC}"
 echo -e "${GREEN}================================================================${NC}"
 echo ""
 

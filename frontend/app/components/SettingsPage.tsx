@@ -16,7 +16,10 @@ import {
   Info, 
   Sliders, 
   ShieldCheck,
-  Volume2
+  Volume2,
+  Bell,
+  BellOff,
+  MonitorSpeaker
 } from 'lucide-react';
 import { API_BASE } from '../config';
 
@@ -43,6 +46,11 @@ interface SettingsPageProps {
   onTestTelegram: () => void;
   activeBroker: string;
   onSelectActiveBroker: (broker: string) => void;
+  // Desktop notifications
+  desktopNotifEnabled: boolean;
+  desktopNotifPermission: string;
+  onToggleDesktopNotif: () => void;
+  onTestDesktopNotif: () => void;
 }
 
 export default function SettingsPage({
@@ -56,7 +64,9 @@ export default function SettingsPage({
   dhanAccessToken, setDhanAccessToken,
   dhanTotpSecret, setDhanTotpSecret,
   onSaveCredentials, onTestTelegram,
-  activeBroker, onSelectActiveBroker
+  activeBroker, onSelectActiveBroker,
+  desktopNotifEnabled, desktopNotifPermission,
+  onToggleDesktopNotif, onTestDesktopNotif
 }: SettingsPageProps) {
   const [activeTab, setActiveTab] = React.useState<'broker' | 'risk' | 'notifications' | 'diagnostics'>('broker');
   const [requestToken, setRequestToken] = React.useState('');
@@ -853,6 +863,147 @@ export default function SettingsPage({
                 style={{ padding: '10px 18px', fontSize: '12px', borderRadius: '6px', alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px' }}
               >
                 <Save size={14} /> Save Filter Preferences
+              </button>
+            </div>
+
+            {/* Desktop Notification Control Card */}
+            <div className="glass-card" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', gridColumn: '1 / -1' }}>
+              <h3 style={{ fontSize: '14px', color: '#818CF8', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}>
+                <MonitorSpeaker size={16} /> Desktop Browser Notifications
+              </h3>
+              <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                Receive instant desktop alerts (like Telegram) directly in your browser — even when Stocker is running in the background.
+                You'll be notified when positions open, close, or targets/SL are hit.
+              </p>
+
+              {/* Permission status badge */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span style={{
+                  fontSize: '11px', fontWeight: 700, padding: '4px 12px', borderRadius: '20px',
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  background:
+                    desktopNotifPermission === 'granted' ? 'rgba(16, 185, 129, 0.12)' :
+                    desktopNotifPermission === 'denied'  ? 'rgba(239, 68, 68, 0.12)' :
+                    desktopNotifPermission === 'unsupported' ? 'rgba(107, 114, 128, 0.12)' :
+                    'rgba(245, 158, 11, 0.12)',
+                  color:
+                    desktopNotifPermission === 'granted' ? '#10B981' :
+                    desktopNotifPermission === 'denied'  ? '#EF4444' :
+                    desktopNotifPermission === 'unsupported' ? '#6B7280' :
+                    '#F59E0B',
+                  border: `1px solid ${
+                    desktopNotifPermission === 'granted' ? 'rgba(16, 185, 129, 0.25)' :
+                    desktopNotifPermission === 'denied'  ? 'rgba(239, 68, 68, 0.25)' :
+                    desktopNotifPermission === 'unsupported' ? 'rgba(107, 114, 128, 0.25)' :
+                    'rgba(245, 158, 11, 0.25)'
+                  }`
+                }}>
+                  {desktopNotifPermission === 'granted'     ? '🟢 Browser Permission: Granted' :
+                   desktopNotifPermission === 'denied'      ? '🔴 Browser Permission: Blocked' :
+                   desktopNotifPermission === 'unsupported' ? '⚫ Not Supported in Browser' :
+                                                             '🟡 Browser Permission: Not Asked Yet'}
+                </span>
+
+                {desktopNotifPermission === 'denied' && (
+                  <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                    To unblock: click the lock icon in your browser's address bar → Notifications → Allow
+                  </span>
+                )}
+              </div>
+
+              {/* Master enable / disable toggle row */}
+              <label style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '14px 18px', borderRadius: '10px', cursor:
+                  desktopNotifPermission === 'unsupported' || desktopNotifPermission === 'denied'
+                    ? 'not-allowed' : 'pointer',
+                background: desktopNotifEnabled
+                  ? 'rgba(99, 102, 241, 0.08)'
+                  : 'rgba(0,0,0,0.18)',
+                border: desktopNotifEnabled
+                  ? '1px solid rgba(99, 102, 241, 0.3)'
+                  : '1px solid rgba(255,255,255,0.05)',
+                transition: 'all 0.25s',
+                opacity: desktopNotifPermission === 'unsupported' || desktopNotifPermission === 'denied' ? 0.5 : 1
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  {desktopNotifEnabled
+                    ? <Bell size={18} style={{ color: '#818CF8' }} />
+                    : <BellOff size={18} style={{ color: 'var(--text-muted)' }} />}
+                  <div>
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {desktopNotifEnabled ? 'Desktop Notifications Enabled' : 'Desktop Notifications Disabled'}
+                    </span>
+                    <p style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      {desktopNotifEnabled
+                        ? 'You will receive browser pop-ups for trade events.'
+                        : 'Enable to receive Telegram-style desktop alerts for trade events.'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Custom styled toggle switch */}
+                <div
+                  onClick={onToggleDesktopNotif}
+                  style={{
+                    position: 'relative', width: '44px', height: '24px', borderRadius: '12px',
+                    background: desktopNotifEnabled ? '#6366F1' : 'rgba(255,255,255,0.1)',
+                    transition: 'background 0.25s', flexShrink: 0,
+                    boxShadow: desktopNotifEnabled ? '0 0 12px rgba(99,102,241,0.5)' : 'none',
+                    cursor: desktopNotifPermission === 'unsupported' || desktopNotifPermission === 'denied' ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  <div style={{
+                    position: 'absolute', top: '3px',
+                    left: desktopNotifEnabled ? '23px' : '3px',
+                    width: '18px', height: '18px', borderRadius: '50%',
+                    background: '#fff',
+                    transition: 'left 0.25s',
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.4)'
+                  }} />
+                </div>
+              </label>
+
+              {/* What triggers a notification */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <p style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Triggers</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
+                  {[
+                    { emoji: '📈', label: 'Position Opened', desc: 'Entry order placed & confirmed' },
+                    { emoji: '🔔', label: 'Position Closed', desc: 'Exit executed (SL/Target/Manual)' },
+                  ].map(({ emoji, label, desc }) => (
+                    <div key={label} style={{
+                      display: 'flex', alignItems: 'flex-start', gap: '10px',
+                      padding: '10px', borderRadius: '8px',
+                      background: 'rgba(0,0,0,0.15)',
+                      border: '1px solid rgba(255,255,255,0.04)',
+                      opacity: desktopNotifEnabled ? 1 : 0.45
+                    }}>
+                      <span style={{ fontSize: '16px' }}>{emoji}</span>
+                      <div>
+                        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>{label}</span>
+                        <p style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>{desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Test button */}
+              <button
+                className="btn-glass"
+                onClick={onTestDesktopNotif}
+                disabled={!desktopNotifEnabled || desktopNotifPermission !== 'granted'}
+                style={{
+                  padding: '9px 18px', fontSize: '12px', borderRadius: '6px', alignSelf: 'flex-start',
+                  display: 'flex', alignItems: 'center', gap: '8px',
+                  color: '#818CF8',
+                  border: '1px solid rgba(99, 102, 241, 0.3)',
+                  opacity: (!desktopNotifEnabled || desktopNotifPermission !== 'granted') ? 0.4 : 1,
+                  cursor: (!desktopNotifEnabled || desktopNotifPermission !== 'granted') ? 'not-allowed' : 'pointer'
+                }}
+              >
+                <Bell size={14} /> Send Test Desktop Notification
               </button>
             </div>
 

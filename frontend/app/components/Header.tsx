@@ -15,7 +15,9 @@ import {
   Zap,
   Menu,
   Sun,
-  Moon
+  Moon,
+  Bell,
+  BellOff
 } from 'lucide-react';
  
 interface HeaderProps {
@@ -34,6 +36,9 @@ interface HeaderProps {
   onToggleMobileSidebar?: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
+  notifEnabled: boolean;
+  notifPermission: string;
+  onToggleNotif: () => void;
 }
 
 export default function Header({ 
@@ -46,7 +51,10 @@ export default function Header({
   portfolio,
   onToggleMobileSidebar,
   theme,
-  onToggleTheme
+  onToggleTheme,
+  notifEnabled,
+  notifPermission,
+  onToggleNotif
 }: HeaderProps) {
 
   // Breadcrumb resolver
@@ -203,6 +211,38 @@ export default function Header({
 
         {/* Action Buttons */}
         <div className="header-actions-block" style={{ display: 'flex', gap: '6px' }}>
+          {/* Desktop Notification Toggle */}
+          <button 
+            className="btn-glass" 
+            onClick={onToggleNotif}
+            title={
+              notifPermission === 'unsupported'
+                ? 'Desktop notifications not supported in this browser'
+                : notifPermission === 'denied'
+                ? 'Notifications blocked — enable in browser settings'
+                : notifEnabled
+                ? 'Desktop notifications ON — click to disable'
+                : 'Enable desktop notifications'
+            }
+            style={{ 
+              width: '32px', 
+              height: '32px', 
+              borderRadius: '8px', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              padding: 0,
+              opacity: notifPermission === 'unsupported' || notifPermission === 'denied' ? 0.45 : 1,
+              cursor: notifPermission === 'unsupported' || notifPermission === 'denied' ? 'not-allowed' : 'pointer',
+              border: notifEnabled ? '1px solid rgba(99, 102, 241, 0.5)' : undefined,
+              background: notifEnabled ? 'rgba(99, 102, 241, 0.12)' : undefined,
+            }}
+          >
+            {notifEnabled
+              ? <Bell size={14} style={{ color: '#818CF8' }} />
+              : <BellOff size={14} style={{ color: 'var(--text-muted)' }} />}
+          </button>
+
           <button 
             className="btn-glass" 
             onClick={onToggleTheme} 

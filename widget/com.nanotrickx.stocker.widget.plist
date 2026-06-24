@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS LaunchAgent plist — auto-starts the Stocker Widget at login.
+
+  Installation:
+    cp com.nanotrickx.stocker.widget.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.nanotrickx.stocker.widget.plist
+
+  Uninstall:
+    launchctl unload ~/Library/LaunchAgents/com.nanotrickx.stocker.widget.plist
+    rm ~/Library/LaunchAgents/com.nanotrickx.stocker.widget.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.nanotrickx.stocker.widget</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <!-- Absolute path to the widget venv python -->
+        <string>/Users/shady/Content/Nanotricks/Stocker/widget/.venv/bin/python3</string>
+        <string>/Users/shady/Content/Nanotricks/Stocker/widget/stocker_widget.py</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/stocker_widget.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/tmp/stocker_widget_err.log</string>
+
+    <!-- Required for UI / menu bar access -->
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

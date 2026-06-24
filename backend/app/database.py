@@ -10,8 +10,10 @@ def now_ist() -> datetime:
     """Return current datetime in IST."""
     return datetime.now(IST)
 
+from sqlalchemy.pool import NullPool
+
 DATABASE_URL = "sqlite:///./stocker.db"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=NullPool)
 
 class BrokerCredential(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)

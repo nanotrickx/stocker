@@ -12,6 +12,7 @@ ehthumbs.db
 Thumbs.db
 *.db-journal
 *.db-wal
+*.pid
 
 # Editor / IDE Configs
 .idea/

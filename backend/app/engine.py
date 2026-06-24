@@ -471,13 +471,21 @@ class ExecutionEngine:
                     broker_key = cred.broker_name.upper()
                     broker_client = self.broker_clients.get(broker_key)
                     if broker_client:
-                        logger.info(f"Automatically authenticating stored {broker_key} session on boot...")
-                        await broker_client.login({
+                        logger.info(f"Scheduling automatic login for stored {broker_key} session on boot in the background...")
+                        
+                        async def background_login(client=broker_client, credentials={
                             "api_key": cred.api_key,
                             "api_secret": cred.api_secret,
                             "totp_secret": cred.totp_secret,
                             "access_token": cred.access_token
-                        })
+                        }, key=broker_key):
+                            try:
+                                await client.login(credentials)
+                                logger.info(f"🟢 Automatic background login for {key} completed.")
+                            except Exception as login_err:
+                                logger.error(f"🔴 Automatic background login for {key} failed: {login_err}")
+                                
+                        asyncio.create_task(background_login())
         except Exception as e:
             logger.error(f"Error restoring active broker session on startup: {e}")
 
@@ -1719,84 +1727,64 @@ class ExecutionEngine:
                 real_pe_high = None
                 
                 try:
+                    active_cred_found = False
+                    api_key = None
+                    dhan_token = None
                     with Session(db_engine) as db_sess:
                         active_cred = db_sess.exec(select(BrokerCredential).where(
                             BrokerCredential.broker_name != "telegram",
                             BrokerCredential.active == True
                         )).first()
+                        if active_cred and active_cred.broker_name.upper() == "DHAN":
+                            active_cred_found = True
+                            api_key = active_cred.api_key
+                            from app.brokers.dhan import get_dhan_token
+                            dhan_token = get_dhan_token(active_cred, db_sess)
+                    
+                    if active_cred_found and dhan_token:
+                        from app.market_data import DhanMarketDataProvider
+                        provider = DhanMarketDataProvider(client_id=api_key, access_token=dhan_token)
+                        today_str = now.strftime("%Y-%m-%d")
                         
-                        if active_cred:
-                            broker_name = active_cred.broker_name.upper()
-                            if broker_name == "DHAN":
-                                from app.brokers.dhan import get_dhan_token
-                                dhan_token = get_dhan_token(active_cred, db_sess)
-                                if dhan_token:
-                                    from app.market_data import DhanMarketDataProvider
-                                    provider = DhanMarketDataProvider(client_id=active_cred.api_key, access_token=dhan_token)
-                                    today_str = now.strftime("%Y-%m-%d")
+                        # Resolve weekly option expiry dynamically using active Dhan API chain lookup
+                        nearest_expiry = await self.get_nearest_option_expiry(symbol)
+                        resolved_expiry = nearest_expiry.strftime("%Y-%m-%d")
+                        
+                        loop = asyncio.get_event_loop()
+                        
+                        # Fetch CE 9:15 candle
+                        ce_candles = await loop.run_in_executor(None, lambda: provider.get_historical_data(
+                            symbol=symbol,
+                            days=1,
+                            from_date=today_str,
+                            to_date=today_str,
+                            interval="minute",
+                            instrument_type="CE",
+                            strike_price=float(state.selected_ce_strike),
+                            expiry_date=resolved_expiry
+                        ))
+                        if ce_candles:
+                            for c in ce_candles:
+                                if c["date"].split(" ")[1][:5] == "09:15":
+                                    real_ce_high = float(c["high"])
+                                    break
                                     
-                                    # Resolve weekly option expiry
-                                    d = now.date()
-                                    days_to_tuesday = (1 - d.weekday()) % 7
-                                    if days_to_tuesday == 0:
-                                        days_to_tuesday = 7
-                                    tuesday = d + timedelta(days=days_to_tuesday)
-                                    
-                                    days_to_thursday = (3 - d.weekday()) % 7
-                                    if days_to_thursday == 0:
-                                        days_to_thursday = 7
-                                    thursday = d + timedelta(days=days_to_thursday)
-                                    
-                                    tuesday_str = tuesday.strftime("%Y-%m-%d")
-                                    thursday_str = thursday.strftime("%Y-%m-%d")
-                                    
-                                    resolved_expiry = None
-                                    sec_id_test = None
-                                    try:
-                                        sec_id_test = provider._resolve_option_security_id(symbol, float(state.selected_ce_strike), "CE", tuesday_str)
-                                    except Exception:
-                                        pass
-                                    
-                                    if sec_id_test:
-                                        resolved_expiry = tuesday_str
-                                    else:
-                                        resolved_expiry = thursday_str
-                                        
-                                    loop = asyncio.get_event_loop()
-                                    
-                                    # Fetch CE 9:15 candle
-                                    ce_candles = await loop.run_in_executor(None, lambda: provider.get_historical_data(
-                                        symbol=symbol,
-                                        days=1,
-                                        from_date=today_str,
-                                        to_date=today_str,
-                                        interval="minute",
-                                        instrument_type="CE",
-                                        strike_price=float(state.selected_ce_strike),
-                                        expiry_date=resolved_expiry
-                                    ))
-                                    if ce_candles:
-                                        for c in ce_candles:
-                                            if c["date"].split(" ")[1][:5] == "09:15":
-                                                real_ce_high = float(c["high"])
-                                                break
-                                                
-                                    # Fetch PE 9:15 candle
-                                    pe_candles = await loop.run_in_executor(None, lambda: provider.get_historical_data(
-                                        symbol=symbol,
-                                        days=1,
-                                        from_date=today_str,
-                                        to_date=today_str,
-                                        interval="minute",
-                                        instrument_type="PE",
-                                        strike_price=float(state.selected_pe_strike),
-                                        expiry_date=resolved_expiry
-                                    ))
-                                    if pe_candles:
-                                        for c in pe_candles:
-                                            if c["date"].split(" ")[1][:5] == "09:15":
-                                                real_pe_high = float(c["high"])
-                                                break
+                        # Fetch PE 9:15 candle
+                        pe_candles = await loop.run_in_executor(None, lambda: provider.get_historical_data(
+                            symbol=symbol,
+                            days=1,
+                            from_date=today_str,
+                            to_date=today_str,
+                            interval="minute",
+                            instrument_type="PE",
+                            strike_price=float(state.selected_pe_strike),
+                            expiry_date=resolved_expiry
+                        ))
+                        if pe_candles:
+                            for c in pe_candles:
+                                if c["date"].split(" ")[1][:5] == "09:15":
+                                    real_pe_high = float(c["high"])
+                                    break
                 except Exception as ex:
                     logger.warning(f"Failed to fetch live option opening candle high: {ex}")
                 

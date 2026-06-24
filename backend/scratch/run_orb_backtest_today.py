@@ -55,9 +55,9 @@ async def main():
                 index=pd.to_datetime([c["date"] for c in candles]),
             )
             
-            # Use June 4th, 2026 (Thursday) as the expiry date
-            expiry_date = "2026-06-04"
-            print(f"Running ORB backtest with expiry={expiry_date}...")
+            # Use None to trigger dynamic weekly option expiry logic
+            expiry_date = None
+            print("Running ORB backtest with dynamic expiry resolution...")
             
             orb = ORBStrategyEngine(DEFAULT_ORB_CONFIG)
             result = orb.run_backtest(
