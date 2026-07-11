@@ -359,6 +359,11 @@ export default function BacktestPage({ theme = 'dark' }: { theme?: string }) {
   const [trailSlPct, setTrailSlPct] = useState('');
   const [chargesPerTrade, setChargesPerTrade] = useState(40.0);
   const [triggerOnCandleHigh, setTriggerOnCandleHigh] = useState(false);
+  const [escalateTargetOnLoss, setEscalateTargetOnLoss] = useState(true);
+  const [targetType, setTargetType] = useState('percentage');
+  const [stopLossType, setStopLossType] = useState('percentage');
+  const [targetPct, setTargetPct] = useState(10.0);
+  const [slPct, setSlPct] = useState(10.0);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -389,8 +394,38 @@ export default function BacktestPage({ theme = 'dark' }: { theme?: string }) {
         } else {
           setTriggerOnCandleHigh(false);
         }
+        if (config.risk && config.risk.escalate_target_on_loss !== undefined) {
+          setEscalateTargetOnLoss(!!config.risk.escalate_target_on_loss);
+        } else {
+          setEscalateTargetOnLoss(true);
+        }
+        if (config.risk && config.risk.target_type !== undefined) {
+          setTargetType(config.risk.target_type);
+        } else {
+          setTargetType('percentage');
+        }
+        if (config.risk && config.risk.stop_loss_type !== undefined) {
+          setStopLossType(config.risk.stop_loss_type);
+        } else {
+          setStopLossType('percentage');
+        }
+        if (config.risk && config.risk.target_pct !== undefined) {
+          setTargetPct(config.risk.target_pct);
+        } else {
+          setTargetPct(10.0);
+        }
+        if (config.risk && config.risk.stop_loss_pct !== undefined) {
+          setSlPct(config.risk.stop_loss_pct);
+        } else {
+          setSlPct(10.0);
+        }
       } catch (e) {
         setTriggerOnCandleHigh(false);
+        setEscalateTargetOnLoss(true);
+        setTargetType('percentage');
+        setStopLossType('percentage');
+        setTargetPct(10.0);
+        setSlPct(10.0);
       }
     }
   }, [stratId, strategies]);
@@ -411,6 +446,11 @@ export default function BacktestPage({ theme = 'dark' }: { theme?: string }) {
         trail_sl_pct: parseFloat(trailSlPct) || undefined,
         charges_per_trade: chargesPerTrade,
         trigger_on_candle_high: triggerOnCandleHigh,
+        escalate_target_on_loss: escalateTargetOnLoss,
+        target_type: targetType,
+        stop_loss_type: stopLossType,
+        target_pct: targetPct,
+        stop_loss_pct: slPct,
       };
       if (instrType !== 'STOCK') { body.strike_price = parseFloat(strikePrice) || undefined; body.expiry_date = expiryDate || undefined; }
       if (dateMode === 'range' && fromDate && toDate) { body.from_date = fromDate; body.to_date = toDate; }
@@ -820,25 +860,94 @@ export default function BacktestPage({ theme = 'dark' }: { theme?: string }) {
           <input type="number" min={0} value={chargesPerTrade} onChange={e => setChargesPerTrade(Number(e.target.value))} className="input-glass" style={{ padding: '10px', fontSize: '13px' }} />
         </div>
 
-        {/* Trigger Level (ORB breakout only) */}
-        {stratId === 'orb_breakout' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>ORB Trigger Level</label>
-            <div style={{ display: 'flex', alignItems: 'center', height: '100%', minHeight: '38px' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)' }}>
-                <input
-                  type="checkbox"
-                  checked={triggerOnCandleHigh}
-                  onChange={e => setTriggerOnCandleHigh(e.target.checked)}
-                  style={{
-                    width: '18px',
-                    height: '18px',
-                    cursor: 'pointer',
-                    accentColor: 'var(--accent-yellow)',
-                  }}
-                />
-                Trigger on Candle High/Low
-              </label>
+        {/* Trigger Level & Escalate Target (ORB breakout only) */}
+        {(() => {
+          const strat = strategies.find(s => s.id === stratId);
+          if (strat && strat.config_json) {
+            try {
+              const config = JSON.parse(strat.config_json);
+              return config.strategy_type === 'orb_breakout';
+            } catch {
+              return false;
+            }
+          }
+          return stratId === 'orb_breakout';
+        })() && (
+          <div style={{
+            gridColumn: '1 / -1',
+            padding: '16px',
+            background: 'rgba(255, 255, 255, 0.015)',
+            border: '1px dashed rgba(255, 255, 255, 0.08)',
+            borderRadius: '8px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gap: '16px',
+            marginTop: '8px',
+          }}>
+            {/* Profit Target */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Profit Target Override</label>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <input type="number" step="0.5" value={targetPct} onChange={e => setTargetPct(Number(e.target.value))} className="input-glass" style={{ padding: '10px', fontSize: '13px', flex: 1, minWidth: 0 }} />
+                <select value={targetType} onChange={e => setTargetType(e.target.value)} className="input-glass" style={{ padding: '10px', fontSize: '13px', background: 'rgba(0,0,0,0.3)', width: '70px' }}>
+                  <option value="percentage">%</option>
+                  <option value="points">Pts</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Stop Loss */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Stop Loss Override</label>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <input type="number" step="0.5" value={slPct} onChange={e => setSlPct(Number(e.target.value))} className="input-glass" style={{ padding: '10px', fontSize: '13px', flex: 1, minWidth: 0 }} />
+                <select value={stopLossType} onChange={e => setStopLossType(e.target.value)} className="input-glass" style={{ padding: '10px', fontSize: '13px', background: 'rgba(0,0,0,0.3)', width: '70px' }}>
+                  <option value="percentage">%</option>
+                  <option value="points">Pts</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Trigger Level */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>ORB Trigger Level</label>
+              <div style={{ display: 'flex', alignItems: 'center', height: '100%', minHeight: '38px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={triggerOnCandleHigh}
+                    onChange={e => setTriggerOnCandleHigh(e.target.checked)}
+                    style={{
+                      width: '18px',
+                      height: '18px',
+                      cursor: 'pointer',
+                      accentColor: 'var(--accent-yellow)',
+                    }}
+                  />
+                  Trigger on Candle High/Low
+                </label>
+              </div>
+            </div>
+
+            {/* Escalate Target */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Escalate Target</label>
+              <div style={{ display: 'flex', alignItems: 'center', height: '100%', minHeight: '38px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={escalateTargetOnLoss}
+                    onChange={e => setEscalateTargetOnLoss(e.target.checked)}
+                    style={{
+                      width: '18px',
+                      height: '18px',
+                      cursor: 'pointer',
+                      accentColor: 'var(--accent-yellow)',
+                    }}
+                  />
+                  Escalate on loss (1.5x target)
+                </label>
+              </div>
             </div>
           </div>
         )}

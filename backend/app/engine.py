@@ -294,6 +294,10 @@ class ExecutionEngine:
 
                     risk = config.get("risk", {})
                     sl_pct = risk.get("stop_loss_pct", 10.0)
+                    target_pct = risk.get("target_pct", 10.0)
+                    escalate_target = risk.get("escalate_target_on_loss", True)
+                    target_type = risk.get("target_type", "percentage")
+                    stop_loss_type = risk.get("stop_loss_type", "percentage")
 
                     if trades_today:
                         state.trades_taken = []
@@ -314,9 +318,20 @@ class ExecutionEngine:
                             state.entry_time = open_trade.entry_time.isoformat()
                             
                             # Estimate target and SL levels based on first trade exit behavior
-                            current_target_pct = 15.0 if any(t.exit_reason == "STOP_LOSS" for t in trades_today) else 10.0
-                            state.target_price = round(open_trade.entry_price * (1 + current_target_pct / 100), 2)
-                            state.stop_loss_price = round(open_trade.entry_price * (1 - sl_pct / 100), 2)
+                            if any(t.exit_reason == "STOP_LOSS" for t in trades_today) and escalate_target:
+                                current_target_val = target_pct * 1.5
+                            else:
+                                current_target_val = target_pct
+
+                            if target_type == "points":
+                                state.target_price = round(open_trade.entry_price + current_target_val, 2)
+                            else:
+                                state.target_price = round(open_trade.entry_price * (1 + current_target_val / 100), 2)
+
+                            if stop_loss_type == "points":
+                                state.stop_loss_price = round(open_trade.entry_price - sl_pct, 2)
+                            else:
+                                state.stop_loss_price = round(open_trade.entry_price * (1 - sl_pct / 100), 2)
                             state.breakout_price = spot
                             state.breakout_time = open_trade.entry_time.isoformat()
                             logger.info(f"ORB [{strategy.name}] Server restart detected active trade: restored {open_trade.symbol} @ ₹{open_trade.entry_price}. Phase → IN_POSITION.")
@@ -1670,6 +1685,10 @@ class ExecutionEngine:
         risk = config.get("risk", {})
         action = config.get("action", {})
         sl_pct = risk.get("stop_loss_pct", 10.0)
+        target_pct = risk.get("target_pct", 10.0)
+        escalate_target = risk.get("escalate_target_on_loss", True)
+        target_type = risk.get("target_type", "percentage")
+        stop_loss_type = risk.get("stop_loss_type", "percentage")
         qty = action.get("quantity", 50)
 
         # Get or create ORB state for this strategy
@@ -1901,12 +1920,21 @@ class ExecutionEngine:
                 state.entry_price = est_prem
                 state.entry_time = now.isoformat()
 
-                # Determine target percentage
-                # "If first breakout hits SL 10% then wait for low breakout. After low keep target 15%."
-                current_target_pct = 15.0 if state.first_trade_hit_sl else 10.0
+                # Determine target percentage / points
+                if state.first_trade_hit_sl and escalate_target:
+                    current_target_val = target_pct * 1.5
+                else:
+                    current_target_val = target_pct
 
-                state.target_price = round(est_prem * (1 + current_target_pct / 100), 2)
-                state.stop_loss_price = round(est_prem * (1 - sl_pct / 100), 2)
+                if target_type == "points":
+                    state.target_price = round(est_prem + current_target_val, 2)
+                else:
+                    state.target_price = round(est_prem * (1 + current_target_val / 100), 2)
+
+                if stop_loss_type == "points":
+                    state.stop_loss_price = round(est_prem - sl_pct, 2)
+                else:
+                    state.stop_loss_price = round(est_prem * (1 - sl_pct / 100), 2)
                 state.breakout_price = spot
                 state.breakout_time = now.isoformat()
                 state.phase = "IN_POSITION"
@@ -1915,7 +1943,18 @@ class ExecutionEngine:
                 state.trades_taken.append(state.breakout_direction)
 
                 # Place paper/live order
-                broker_mode = "PAPER" if strategy.paper_trade else "KITE"
+                broker_mode = "PAPER"
+                if not strategy.paper_trade:
+                    with Session(db_engine) as db_session:
+                        statement = select(BrokerCredential).where(
+                            BrokerCredential.broker_name != "telegram",
+                            BrokerCredential.active == True
+                        )
+                        cred = db_session.exec(statement).first()
+                        if cred:
+                            broker_mode = cred.broker_name.upper()
+                        else:
+                            broker_mode = "KITE"
                 broker = self.broker_clients.get(broker_mode) or self.broker_clients["PAPER"]
                 opt_symbol = f"NIFTY_{now.strftime('%d%b%y').upper()}_{int(state.selected_strike)}_{state.selected_option_type}"
 
@@ -1936,14 +1975,18 @@ class ExecutionEngine:
                     )
                     logger.info(f"🚀 ORB [{strategy.name}] BUY {state.selected_strike} {state.selected_option_type} @ ₹{est_prem}")
                     ts_str = now.strftime("%d-%b-%Y %I:%M:%S %p")
+                    target_unit = "points" if target_type == "points" else "%"
+                    sl_unit = "points" if stop_loss_type == "points" else "%"
+                    target_str = f"+{current_target_val} {target_unit}"
+                    sl_str = f"-{sl_pct} {sl_unit}"
                     await self.send_telegram_alert(
                         f"🟢 <b>ORB DOUBLE BREAKOUT BUY</b>\n\n"
                         f"<b>Strategy:</b> {strategy.name}\n"
                         f"<b>Direction:</b> {state.breakout_direction}\n"
                         f"<b>Option:</b> {state.selected_strike} {state.selected_option_type}\n"
                         f"<b>Entry Price:</b> ₹{est_prem}\n"
-                        f"<b>Target (Target Price):</b> ₹{state.target_price} (+{current_target_pct}%)\n"
-                        f"<b>Stop Loss:</b> ₹{state.stop_loss_price} (-{sl_pct}%)\n"
+                        f"<b>Target (Target Price):</b> ₹{state.target_price} ({target_str})\n"
+                        f"<b>Stop Loss:</b> ₹{state.stop_loss_price} ({sl_str})\n"
                         f"⏰ <b>Trigger Time (IST):</b> {ts_str}\n"
                         f"<b>Mode:</b> {'PAPER' if strategy.paper_trade else 'LIVE'}\n\n"
                         f"📊 <b>Strategy Details (First Candle):</b>\n"
@@ -2018,7 +2061,18 @@ class ExecutionEngine:
                     state.phase = "DONE"
 
                 # Place sell order
-                broker_mode = "PAPER" if strategy.paper_trade else "KITE"
+                broker_mode = "PAPER"
+                if not strategy.paper_trade:
+                    with Session(db_engine) as db_session:
+                        statement = select(BrokerCredential).where(
+                            BrokerCredential.broker_name != "telegram",
+                            BrokerCredential.active == True
+                        )
+                        cred = db_session.exec(statement).first()
+                        if cred:
+                            broker_mode = cred.broker_name.upper()
+                        else:
+                            broker_mode = "KITE"
                 broker = self.broker_clients.get(broker_mode) or self.broker_clients["PAPER"]
 
                 with Session(db_engine) as session:

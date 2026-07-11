@@ -112,6 +112,9 @@ export default function StockerDashboard() {
   const [premiumMax, setPremiumMax] = useState(200);
   const [postBreakoutTf, setPostBreakoutTf] = useState('5minute');
   const [triggerOnCandleHigh, setTriggerOnCandleHigh] = useState(false);
+  const [escalateTargetOnLoss, setEscalateTargetOnLoss] = useState(true);
+  const [targetType, setTargetType] = useState('percentage');
+  const [stopLossType, setStopLossType] = useState('percentage');
   
   // Custom Option strategy parameters
   const [strikeOffset, setStrikeOffset] = useState<number>(0);
@@ -494,6 +497,9 @@ export default function StockerDashboard() {
     setTrailSlPct(0.0);
     setSlPct(4.0);
     setTargetPct(8.0);
+    setEscalateTargetOnLoss(true);
+    setTargetType('percentage');
+    setStopLossType('percentage');
     setEntryConditions([
       { indicator: 'EMA', period: 9, comparison: 'CROSS_ABOVE', target: 'INDICATOR', target_indicator: 'EMA', target_period: 20 }
     ]);
@@ -528,6 +534,9 @@ export default function StockerDashboard() {
         setSlPct(risk.stop_loss_pct || 10.0);
         setTargetPct(risk.target_pct || 10.0);
         setTriggerOnCandleHigh(risk.trigger_on_candle_high || false);
+        setEscalateTargetOnLoss(risk.escalate_target_on_loss !== undefined ? risk.escalate_target_on_loss : true);
+        setTargetType(risk.target_type || 'percentage');
+        setStopLossType(risk.stop_loss_type || 'percentage');
         const optSel = config.option_selection || {};
         setPremiumMin(optSel.premium_min || 100);
         setPremiumMax(optSel.premium_max || 200);
@@ -578,8 +587,11 @@ export default function StockerDashboard() {
         },
         risk: {
           target_pct: targetPct,
+          target_type: targetType,
           stop_loss_pct: slPct,
+          stop_loss_type: stopLossType,
           trigger_on_candle_high: triggerOnCandleHigh,
+          escalate_target_on_loss: escalateTargetOnLoss,
         },
         action: {
           instrument_type: 'OPTION',
@@ -691,6 +703,9 @@ export default function StockerDashboard() {
     premium_min: number;
     premium_max: number;
     paper_trade: boolean;
+    escalate_target_on_loss: boolean;
+    target_type: string;
+    stop_loss_type: string;
   }) => {
     try {
       const res = await fetch(`${API_BASE}/api/strategy-instances`, {
@@ -1371,6 +1386,12 @@ export default function StockerDashboard() {
               setPostBreakoutTf={setPostBreakoutTf}
               triggerOnCandleHigh={triggerOnCandleHigh}
               setTriggerOnCandleHigh={setTriggerOnCandleHigh}
+              escalateTargetOnLoss={escalateTargetOnLoss}
+              setEscalateTargetOnLoss={setEscalateTargetOnLoss}
+              targetType={targetType}
+              setTargetType={setTargetType}
+              stopLossType={stopLossType}
+              setStopLossType={setStopLossType}
               entryConditions={entryConditions}
               setEntryConditions={setEntryConditions}
               exitConditions={exitConditions}

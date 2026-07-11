@@ -55,8 +55,11 @@ DEFAULT_ORB_CONFIG: Dict[str, Any] = {
     # Risk management
     "risk": {
         "target_pct": 10.0,
+        "target_type": "percentage",
         "stop_loss_pct": 10.0,
+        "stop_loss_type": "percentage",
         "trigger_on_candle_high": False,
+        "escalate_target_on_loss": True,
     },
 
     # Order settings
@@ -133,6 +136,9 @@ class ORBStrategyEngine:
         self.target_pct = self.risk.get("target_pct", 10.0)
         self.sl_pct = self.risk.get("stop_loss_pct", 10.0)
         self.trigger_on_candle_high = self.risk.get("trigger_on_candle_high", False)
+        self.escalate_target_on_loss = self.risk.get("escalate_target_on_loss", True)
+        self.target_type = self.risk.get("target_type", "percentage")
+        self.stop_loss_type = self.risk.get("stop_loss_type", "percentage")
         self.premium_min = self.opt_cfg.get("premium_min", 100)
         self.premium_max = self.opt_cfg.get("premium_max", 200)
         self.qty = self.action.get("quantity", 50)
@@ -212,6 +218,9 @@ class ORBStrategyEngine:
         trail_sl_pct: Optional[float] = None,
         charges_per_trade: float = 0.0,
         trigger_on_candle_high: Optional[bool] = None,
+        escalate_target_on_loss: Optional[bool] = None,
+        target_type: Optional[str] = None,
+        stop_loss_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Run ORB strategy bar-by-bar on an intraday DataFrame.
@@ -226,6 +235,9 @@ class ORBStrategyEngine:
             return self._empty_result(initial_capital)
 
         use_high = trigger_on_candle_high if trigger_on_candle_high is not None else self.trigger_on_candle_high
+        use_escalate = escalate_target_on_loss if escalate_target_on_loss is not None else self.escalate_target_on_loss
+        use_target_type = target_type if target_type is not None else self.target_type
+        use_sl_type = stop_loss_type if stop_loss_type is not None else self.stop_loss_type
 
         capital = initial_capital
         equity_curve = []
@@ -563,11 +575,22 @@ class ORBStrategyEngine:
                         
                         print(f"DEBUG BACKTEST ENTRY: ts={ts}, index_breakout_time={state.index_breakout_time}, option_breakout_time={state.option_breakout_time}, index_high_broke_out={state.index_high_broke_out}, index_low_broke_out={state.index_low_broke_out}")
 
-                        # Determine target percentage
-                        current_target_pct = 15.0 if state.first_trade_hit_sl else 10.0
+                        # Determine target percentage / points
+                        if state.first_trade_hit_sl and use_escalate:
+                            current_target_val = self.target_pct * 1.5
+                        else:
+                            current_target_val = self.target_pct
 
-                        state.target_price = round(entry_price * (1 + current_target_pct / 100), 2)
-                        state.stop_loss_price = round(entry_price * (1 - self.sl_pct / 100), 2)
+                        if use_target_type == "points":
+                            state.target_price = round(entry_price + current_target_val, 2)
+                        else:
+                            state.target_price = round(entry_price * (1 + current_target_val / 100), 2)
+
+                        if use_sl_type == "points":
+                            state.stop_loss_price = round(entry_price - self.sl_pct, 2)
+                        else:
+                            state.stop_loss_price = round(entry_price * (1 - self.sl_pct / 100), 2)
+
                         state.breakout_price = row["close"]
                         state.breakout_time = ts
                         state.phase = "IN_POSITION"
@@ -582,6 +605,11 @@ class ORBStrategyEngine:
                         else:
                             db_purchase_source = "🔴 Purchased using MATHEMATICAL SIMULATION fallback estimate"
 
+                        target_unit = "points" if use_target_type == "points" else "%"
+                        sl_unit = "points" if use_sl_type == "points" else "%"
+                        target_str = f"+{current_target_val} {target_unit}"
+                        sl_str = f"-{self.sl_pct} {sl_unit}"
+
                         journal.append({
                             "ts": ts,
                             "action": "BUY",
@@ -589,7 +617,7 @@ class ORBStrategyEngine:
                             "qty": self.qty,
                             "reason": [
                                 f"DOUBLE BREAKOUT: Index + Option {state.selected_strike:.0f} {state.selected_option_type}",
-                                f"Entry: ₹{est_prem:.2f} (Target: ₹{state.target_price:.2f} +{current_target_pct}% | SL: ₹{state.stop_loss_price:.2f} -{self.sl_pct}%)",
+                                f"Entry: ₹{est_prem:.2f} (Target: ₹{state.target_price:.2f} ({target_str}) | SL: ₹{state.stop_loss_price:.2f} ({sl_str}))",
                                 f"Premium Source: {db_purchase_source}",
                                 f"ATM Selection details: Selected ATM {state.selected_strike:.0f} based on Spot close price ₹{row['close']:.2f}",
                             ],

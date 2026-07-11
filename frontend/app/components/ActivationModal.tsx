@@ -17,6 +17,9 @@ interface ActivationModalProps {
     premium_min: number;
     premium_max: number;
     paper_trade: boolean;
+    escalate_target_on_loss: boolean;
+    target_type: string;
+    stop_loss_type: string;
   }) => void;
 }
 
@@ -51,6 +54,11 @@ export default function ActivationModal({ strategy, onClose, onDeploy }: Activat
   const defaultMin = config.option_selection?.premium_min || 100;
   const defaultMax = config.option_selection?.premium_max || 200;
 
+  const defaultEscalate = config.risk?.escalate_target_on_loss !== undefined ? config.risk.escalate_target_on_loss : true;
+
+  const defaultTargetType = config.risk?.target_type || 'percentage';
+  const defaultSLType = config.risk?.stop_loss_type || 'percentage';
+
   const [symbol, setSymbol] = useState(defaultSymbol);
   const [instrumentType, setInstrumentType] = useState(config.action?.instrument_type || 'OPTION');
   const [quantity, setQuantity] = useState(defaultQty);
@@ -59,6 +67,9 @@ export default function ActivationModal({ strategy, onClose, onDeploy }: Activat
   const [premiumMin, setPremiumMin] = useState(defaultMin);
   const [premiumMax, setPremiumMax] = useState(defaultMax);
   const [paperTrade, setPaperTrade] = useState(true);
+  const [escalateTargetOnLoss, setEscalateTargetOnLoss] = useState(defaultEscalate);
+  const [targetType, setTargetType] = useState(defaultTargetType);
+  const [stopLossType, setStopLossType] = useState(defaultSLType);
 
   // Auto-update quantity default based on symbol choice
   useEffect(() => {
@@ -81,6 +92,9 @@ export default function ActivationModal({ strategy, onClose, onDeploy }: Activat
       premium_min: premiumMin,
       premium_max: premiumMax,
       paper_trade: paperTrade,
+      escalate_target_on_loss: escalateTargetOnLoss,
+      target_type: targetType,
+      stop_loss_type: stopLossType,
     });
   };
 
@@ -202,29 +216,41 @@ export default function ActivationModal({ strategy, onClose, onDeploy }: Activat
             {/* Stop Loss and Target */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
               <div>
-                <label style={LABEL}>Stop Loss % (SL)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={slPct}
-                  onChange={(e) => setSlPct(parseFloat(e.target.value) || 0.0)}
-                  className="input-glass"
-                  style={GLASS_INPUT}
-                  min={0.1}
-                />
+                <label style={LABEL}>Stop Loss</label>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={slPct}
+                    onChange={(e) => setSlPct(parseFloat(e.target.value) || 0.0)}
+                    className="input-glass"
+                    style={{ ...GLASS_INPUT, flex: 1, marginTop: '4px' }}
+                    min={0.1}
+                  />
+                  <select value={stopLossType} onChange={e => setStopLossType(e.target.value)} style={{ ...GLASS_INPUT, width: '70px', padding: '6px', marginTop: '4px' }}>
+                    <option value="percentage">%</option>
+                    <option value="points">Pts</option>
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label style={LABEL}>Profit Target %</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={targetPct}
-                  onChange={(e) => setTargetPct(parseFloat(e.target.value) || 0.0)}
-                  className="input-glass"
-                  style={GLASS_INPUT}
-                  min={0.1}
-                />
+                <label style={LABEL}>Profit Target</label>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={targetPct}
+                    onChange={(e) => setTargetPct(parseFloat(e.target.value) || 0.0)}
+                    className="input-glass"
+                    style={{ ...GLASS_INPUT, flex: 1, marginTop: '4px' }}
+                    min={0.1}
+                  />
+                  <select value={targetType} onChange={e => setTargetType(e.target.value)} style={{ ...GLASS_INPUT, width: '70px', padding: '6px', marginTop: '4px' }}>
+                    <option value="percentage">%</option>
+                    <option value="points">Pts</option>
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -276,6 +302,23 @@ export default function ActivationModal({ strategy, onClose, onDeploy }: Activat
                       style={GLASS_INPUT}
                     />
                   </div>
+                </div>
+
+                <div style={{ marginTop: '14px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                    <input
+                      type="checkbox"
+                      checked={escalateTargetOnLoss}
+                      onChange={e => setEscalateTargetOnLoss(e.target.checked)}
+                      style={{
+                        width: '16px',
+                        height: '16px',
+                        cursor: 'pointer',
+                        accentColor: '#8B5CF6',
+                      }}
+                    />
+                    Escalate Target to 15% on First Trade Loss
+                  </label>
                 </div>
               </div>
             )}

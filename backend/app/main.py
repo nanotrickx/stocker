@@ -259,6 +259,11 @@ class BacktestRequest(BaseModel):
     trail_sl_pct: Optional[float] = None
     charges_per_trade: float = 0.0
     trigger_on_candle_high: bool = False
+    escalate_target_on_loss: bool = True
+    target_type: str = "percentage"
+    stop_loss_type: str = "percentage"
+    target_pct: Optional[float] = None
+    stop_loss_pct: Optional[float] = None
 
 
 class TelegramBacktestReportRequest(BaseModel):
@@ -326,6 +331,9 @@ class InstanceCreate(BaseModel):
     premium_min: float = 100
     premium_max: float = 200
     paper_trade: bool = True
+    escalate_target_on_loss: bool = True
+    target_type: str = "percentage"
+    stop_loss_type: str = "percentage"
 
 class InstanceToggle(BaseModel):
     active: bool
@@ -423,7 +431,10 @@ async def create_instance(data: InstanceCreate, session: Session = Depends(get_s
     base_config["symbols"] = [data.symbol]
     base_config.setdefault("risk", {})
     base_config["risk"]["stop_loss_pct"] = data.stop_loss_pct
+    base_config["risk"]["stop_loss_type"] = data.stop_loss_type
     base_config["risk"]["target_pct"] = data.target_pct
+    base_config["risk"]["target_type"] = data.target_type
+    base_config["risk"]["escalate_target_on_loss"] = data.escalate_target_on_loss
     base_config.setdefault("action", {})
     base_config["action"]["quantity"] = data.quantity
     base_config["action"]["instrument_type"] = data.instrument_type
@@ -542,6 +553,18 @@ def _run_orb_backtest(payload: "BacktestRequest", config: Dict, session: Session
             access_token=token,
         )
 
+    # Override config risk values if specified in payload
+    if "risk" not in config:
+        config["risk"] = {}
+    if payload.target_pct is not None:
+        config["risk"]["target_pct"] = payload.target_pct
+    if payload.stop_loss_pct is not None:
+        config["risk"]["stop_loss_pct"] = payload.stop_loss_pct
+    if payload.target_type is not None:
+        config["risk"]["target_type"] = payload.target_type
+    if payload.stop_loss_type is not None:
+        config["risk"]["stop_loss_type"] = payload.stop_loss_type
+
     # ORB always uses the underlying index, not options — breakout is on spot
     symbol = config.get("symbols", [payload.symbol])[0]
 
@@ -611,6 +634,9 @@ def _run_orb_backtest(payload: "BacktestRequest", config: Dict, session: Session
         trail_sl_pct=payload.trail_sl_pct,
         charges_per_trade=payload.charges_per_trade,
         trigger_on_candle_high=payload.trigger_on_candle_high,
+        escalate_target_on_loss=payload.escalate_target_on_loss,
+        target_type=payload.target_type,
+        stop_loss_type=payload.stop_loss_type,
     )
 
     # Inject interval/meta info

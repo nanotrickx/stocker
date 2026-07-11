@@ -38,6 +38,12 @@ interface CustomBuilderProps {
   setPostBreakoutTf: (val: string) => void;
   triggerOnCandleHigh: boolean;
   setTriggerOnCandleHigh: (val: boolean) => void;
+  escalateTargetOnLoss: boolean;
+  setEscalateTargetOnLoss: (val: boolean) => void;
+  targetType: string;
+  setTargetType: (val: string) => void;
+  stopLossType: string;
+  setStopLossType: (val: string) => void;
   // Custom indicator rules
   entryConditions: IndicatorCondition[];
   setEntryConditions: React.Dispatch<React.SetStateAction<IndicatorCondition[]>>;
@@ -67,6 +73,9 @@ export default function CustomBuilder({
   premiumMax, setPremiumMax,
   postBreakoutTf, setPostBreakoutTf,
   triggerOnCandleHigh, setTriggerOnCandleHigh,
+  escalateTargetOnLoss, setEscalateTargetOnLoss,
+  targetType, setTargetType,
+  stopLossType, setStopLossType,
   entryConditions, setEntryConditions,
   exitConditions, setExitConditions,
   onDeploy, onCancel
@@ -301,16 +310,29 @@ export default function CustomBuilder({
               <input type="number" value={premiumMax} onChange={e=>setPremiumMax(Number(e.target.value))}
                 style={{ ...GLASS_INPUT, borderLeft:'3px solid #F59E0B' }} />
             </div>
-            {/* Target / SL */}
+            {/* Target */}
             <div style={{ display:'flex', flexDirection:'column', gap:'6px' }}>
-              <label style={{ ...LABEL, color:'#10B981' }}>🎯 Target %</label>
-              <input type="number" step="0.5" value={targetPct} onChange={e=>setTargetPct(Number(e.target.value))}
-                style={{ ...GLASS_INPUT, borderLeft:'3px solid #10B981' }} />
+              <label style={{ ...LABEL, color:'#10B981' }}>🎯 Target</label>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <input type="number" step="0.5" value={targetPct} onChange={e=>setTargetPct(Number(e.target.value))}
+                  style={{ ...GLASS_INPUT, borderLeft:'3px solid #10B981', flex: 1 }} />
+                <select value={targetType} onChange={e=>setTargetType(e.target.value)} style={{ ...GLASS_INPUT, width: '70px', padding: '6px' }}>
+                  <option value="percentage">%</option>
+                  <option value="points">Pts</option>
+                </select>
+              </div>
             </div>
+            {/* Stop Loss */}
             <div style={{ display:'flex', flexDirection:'column', gap:'6px' }}>
-              <label style={{ ...LABEL, color:'#EF4444' }}>🔻 Stop Loss %</label>
-              <input type="number" step="0.5" value={slPct} onChange={e=>setSlPct(Number(e.target.value))}
-                style={{ ...GLASS_INPUT, borderLeft:'3px solid #EF4444' }} />
+              <label style={{ ...LABEL, color:'#EF4444' }}>🔻 Stop Loss</label>
+              <div style={{ display: 'flex', gap: '4px' }}>
+                <input type="number" step="0.5" value={slPct} onChange={e=>setSlPct(Number(e.target.value))}
+                  style={{ ...GLASS_INPUT, borderLeft:'3px solid #EF4444', flex: 1 }} />
+                <select value={stopLossType} onChange={e=>setStopLossType(e.target.value)} style={{ ...GLASS_INPUT, width: '70px', padding: '6px' }}>
+                  <option value="percentage">%</option>
+                  <option value="points">Pts</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -353,6 +375,26 @@ export default function CustomBuilder({
                     }}
                   />
                   Trigger on Candle High/Low (vs Close)
+                </label>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label style={LABEL}>Escalate Target</label>
+              <div style={{ display: 'flex', alignItems: 'center', height: '100%', minHeight: '32px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={escalateTargetOnLoss}
+                    onChange={e => setEscalateTargetOnLoss(e.target.checked)}
+                    style={{
+                      width: '18px',
+                      height: '18px',
+                      cursor: 'pointer',
+                      accentColor: '#F59E0B',
+                    }}
+                  />
+                  Escalate Target to 15% on First Trade Loss
                 </label>
               </div>
             </div>
