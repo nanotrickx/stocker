@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from app.brokers.base import BaseBroker
 
 logger = logging.getLogger("Stocker.Brokers.Dhan")
@@ -167,6 +167,67 @@ class DhanBroker(BaseBroker):
         except Exception as e:
             logger.error(f"Dhan profile fetch failed: {e}")
         return {"broker": "DHAN", "status": "ERROR"}
+
+    async def test_data_api_access(self) -> Tuple[bool, str]:
+        """
+        Tests if the Dhan account has active Data API / Charts API subscription (DH-902 check).
+        Intimates beforehand on health check if User has not subscribed to Data APIs or does not have access to Trading APIs.
+        """
+        import requests
+        from datetime import datetime, timedelta
+
+        if not self.access_token or not self.client_id:
+            return False, "Dhan Client ID or Access Token is missing."
+
+        url = "https://api.dhan.co/v2/charts/intraday"
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        yesterday_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+        payload = {
+            "securityId": "13",      # Nifty 50 Index
+            "exchangeSegment": "IDX_I",
+            "instrument": "INDEX",
+            "expiryCode": 0,
+            "oi": False,
+            "fromDate": yesterday_str,
+            "toDate": today_str
+        }
+
+        try:
+            resp = requests.post(url, json=payload, headers=self._headers, timeout=10)
+            res_text = resp.text or ""
+
+            if resp.status_code in (401, 451) or "DH-902" in res_text or "not subscribed to Data APIs" in res_text:
+                logger.error(f"Dhan Data API subscription health check failed (DH-902): {res_text}")
+                return False, (
+                    "Dhan Data API Error (DH-902): User has not subscribed to Data APIs or does not have access to Trading APIs. "
+                    "Kindly subscribe to Data APIs on Dhan platform to be able to fetch Data."
+                )
+
+            if resp.status_code == 200:
+                try:
+                    body = resp.json()
+                    if isinstance(body, dict):
+                        err_code = str(body.get("errorCode") or "")
+                        err_msg = str(body.get("errorMessage") or body.get("errorType") or "")
+                        if err_code == "DH-902" or "not subscribed to Data APIs" in err_msg:
+                            return False, (
+                                "Dhan Data API Error (DH-902): User has not subscribed to Data APIs or does not have access to Trading APIs. "
+                                "Kindly subscribe to Data APIs on Dhan platform to be able to fetch Data."
+                            )
+                except Exception:
+                    pass
+
+            return True, "Dhan Data API access verified."
+        except Exception as e:
+            err_str = str(e)
+            logger.warning(f"Dhan Data API connection test exception: {err_str}")
+            if "DH-902" in err_str or "not subscribed to Data APIs" in err_str:
+                return False, (
+                    "Dhan Data API Error (DH-902): User has not subscribed to Data APIs or does not have access to Trading APIs. "
+                    "Kindly subscribe to Data APIs on Dhan platform to be able to fetch Data."
+                )
+            return True, f"Dhan Data API check finished: {err_str}"
 
     async def get_live_quotes(self, symbols: List[str]) -> Dict[str, Any]:
         """

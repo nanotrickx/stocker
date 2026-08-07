@@ -200,10 +200,16 @@ conn.close()
     if [[ $DHAN_RESPONSE == *"\"healthy\":true"* ]]; then
       echo "$(date): Dhan connection is active and healthy." >> "$LOG_FILE"
     else
-      echo "$(date): Dhan connection is UNHEALTHY! Attempting auto-renewal..." >> "$LOG_FILE"
+      echo "$(date): Dhan connection is UNHEALTHY! Response: $DHAN_RESPONSE" >> "$LOG_FILE"
       
-      # Extract Dhan credentials dynamically from SQLite database
-      DHAN_CREDS=$(python3 -c "
+      if [[ $DHAN_RESPONSE == *"DH-902"* || $DHAN_RESPONSE == *"not subscribed to Data APIs"* ]]; then
+        echo "$(date): CRITICAL: Dhan Data API Subscription Error (DH-902) detected! User lacks Data API access." >> "$LOG_FILE"
+        osascript -e 'display notification "Dhan API Error (DH-902): User has not subscribed to Data APIs! Please subscribe on Dhan portal." with title "Stocker CRITICAL"'
+      else
+        echo "$(date): Attempting auto-renewal..." >> "$LOG_FILE"
+        
+        # Extract Dhan credentials dynamically from SQLite database
+        DHAN_CREDS=$(python3 -c "
 import sqlite3, json
 conn = sqlite3.connect('$WORKSPACE/backend/stocker.db')
 cursor = conn.cursor()
@@ -214,23 +220,27 @@ if row:
 conn.close()
 " 2>/dev/null)
 
-      if [ ! -z "$DHAN_CREDS" ]; then
-        # Post credentials to save/renew connection
-        RENEW_RESP=$(curl -s -H "Content-Type: application/json" -X POST -d "$DHAN_CREDS" "$BACKEND_URL/api/credentials")
-        echo "$(date): Renew response: $RENEW_RESP" >> "$LOG_FILE"
-      else
-        echo "$(date): Error: Could not retrieve Dhan credentials from database." >> "$LOG_FILE"
-      fi
-      
-      # Verify if health is restored
-      DHAN_TEST_RESP=$(curl -s -X POST "$BACKEND_URL/api/broker/test-connection")
-      
-      if [[ $DHAN_TEST_RESP == *"\"healthy\":true"* ]]; then
-        echo "$(date): Dhan connection successfully restored after auto-renewal." >> "$LOG_FILE"
-        osascript -e 'display notification "Dhan API was unhealthy but has been successfully restored." with title "Stocker Alert"'
-      else
-        echo "$(date): Dhan connection REMAINS UNHEALTHY after renewal attempt! Response: $DHAN_TEST_RESP" >> "$LOG_FILE"
-        osascript -e 'display notification "Dhan API connection is UNHEALTHY! Please log in manually." with title "Stocker CRITICAL"'
+        if [ ! -z "$DHAN_CREDS" ]; then
+          # Post credentials to save/renew connection
+          RENEW_RESP=$(curl -s -H "Content-Type: application/json" -X POST -d "$DHAN_CREDS" "$BACKEND_URL/api/credentials")
+          echo "$(date): Renew response: $RENEW_RESP" >> "$LOG_FILE"
+        else
+          echo "$(date): Error: Could not retrieve Dhan credentials from database." >> "$LOG_FILE"
+        fi
+        
+        # Verify if health is restored
+        DHAN_TEST_RESP=$(curl -s -X POST "$BACKEND_URL/api/broker/test-connection")
+        
+        if [[ $DHAN_TEST_RESP == *"\"healthy\":true"* ]]; then
+          echo "$(date): Dhan connection successfully restored after auto-renewal." >> "$LOG_FILE"
+          osascript -e 'display notification "Dhan API was unhealthy but has been successfully restored." with title "Stocker Alert"'
+        elif [[ $DHAN_TEST_RESP == *"DH-902"* || $DHAN_TEST_RESP == *"not subscribed to Data APIs"* ]]; then
+          echo "$(date): CRITICAL: Dhan Data API Subscription Error (DH-902)! User has not subscribed to Data APIs." >> "$LOG_FILE"
+          osascript -e 'display notification "Dhan API Error (DH-902): User has not subscribed to Data APIs! Please subscribe on Dhan portal." with title "Stocker CRITICAL"'
+        else
+          echo "$(date): Dhan connection REMAINS UNHEALTHY after renewal attempt! Response: $DHAN_TEST_RESP" >> "$LOG_FILE"
+          osascript -e 'display notification "Dhan API connection is UNHEALTHY! Please log in manually." with title "Stocker CRITICAL"'
+        fi
       fi
     fi
   else

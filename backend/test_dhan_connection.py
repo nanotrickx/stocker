@@ -85,7 +85,30 @@ async def run_tester():
             else:
                 print(f"⚠️ Warning: Profile authenticated but failed to fetch funds ({fund_resp.status_code})")
                 
-            # C. Save validated credentials back to database
+            # C. Verify Data API Subscription (DH-902 Check)
+            print("⏳ Verifying Data API & Historical Charts access...")
+            from datetime import datetime, timedelta
+            chart_url = "https://api.dhan.co/v2/charts/intraday"
+            payload = {
+                "securityId": "13",
+                "exchangeSegment": "IDX_I",
+                "instrument": "INDEX",
+                "expiryCode": 0,
+                "oi": False,
+                "fromDate": (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d"),
+                "toDate": datetime.now().strftime("%Y-%m-%d")
+            }
+            chart_resp = requests.post(chart_url, json=payload, headers=headers, timeout=15)
+            if chart_resp.status_code in (401, 451) or "DH-902" in chart_resp.text or "not subscribed to Data APIs" in chart_resp.text:
+                print("🔴 CRITICAL WARNING: Dhan Data API Access Error (DH-902)!")
+                print("❌ User has not subscribed to Data APIs or does not have access to Trading APIs.")
+                print("💡 Action Required: Log into Dhan web portal and subscribe to Data APIs to enable historical market data.\n")
+            elif chart_resp.status_code == 200:
+                print("🟢 Dhan Data APIs verified successfully!\n")
+            else:
+                print(f"⚠️ Data API test returned status {chart_resp.status_code}: {chart_resp.text[:150]}\n")
+                
+            # D. Save validated credentials back to database
             save_db = input("Save these validated credentials to stocker.db database? (y/n): ").strip().lower()
             if save_db == 'y':
                 try:

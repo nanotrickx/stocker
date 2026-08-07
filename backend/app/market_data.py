@@ -350,6 +350,41 @@ class DhanMarketDataProvider(BaseMarketDataProvider):
             "client-id": client_id,
         }
 
+    def _record_dhan_data_api_error(self, err_msg: str):
+        """Helper to log & persist DH-902 Data API errors in SystemState and notify via Telegram."""
+        try:
+            from app.database import engine as db_engine, SystemState, now_ist
+            from sqlmodel import Session
+            with Session(db_engine) as session:
+                state = session.get(SystemState, "dhan_data_api_error")
+                if not state:
+                    state = SystemState(key="dhan_data_api_error", value=err_msg, updated_at=now_ist())
+                else:
+                    state.value = err_msg
+                    state.updated_at = now_ist()
+                session.add(state)
+                session.commit()
+        except Exception as db_err:
+            logger.warning(f"Could not save dhan_data_api_error to DB: {db_err}")
+
+        try:
+            import asyncio
+            from app.telegram_bot import TelegramBot
+            bot = TelegramBot()
+            if bot.token and bot.chat_id:
+                msg = (
+                    f"🚨 <b>Dhan API Access Error (DH-902)</b>\n\n"
+                    f"<b>Error:</b> User has not subscribed to Data APIs or does not have access to Trading APIs on Dhan HQ.\n\n"
+                    f"💡 <b>Action Required:</b> Kindly subscribe to Data APIs on Dhan platform to enable market data & backtesting."
+                )
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(bot.send_message(msg))
+                except RuntimeError:
+                    pass
+        except Exception as te:
+            logger.warning(f"Could not send Telegram notification for DH-902: {te}")
+
     def _resolve_option_security_id(
         self,
         underlying: str,
@@ -396,7 +431,11 @@ class DhanMarketDataProvider(BaseMarketDataProvider):
 
                 resp = requests.post(url, json=payload, headers=self._headers, timeout=15)
                 if resp.status_code != 200:
-                    logger.warning(f"Dhan Option Chain API failed: {resp.text}")
+                    res_text = resp.text
+                    if resp.status_code in (401, 451) or "DH-902" in res_text or "not subscribed to Data APIs" in res_text:
+                        self._record_dhan_data_api_error(f"Dhan Option Chain API Error {resp.status_code}: {res_text}")
+                        raise RuntimeError(f"Dhan Option Chain call failed (DH-902): {res_text}")
+                    logger.warning(f"Dhan Option Chain API failed: {res_text}")
                     return None
 
                 data = resp.json()
@@ -515,7 +554,10 @@ class DhanMarketDataProvider(BaseMarketDataProvider):
         try:
             resp = requests.post(url, json=payload, headers=self._headers, timeout=25)
             if resp.status_code != 200:
-                raise RuntimeError(f"Dhan Charts API Error {resp.status_code}: {resp.text}")
+                res_text = resp.text
+                if resp.status_code in (401, 451) or "DH-902" in res_text or "not subscribed to Data APIs" in res_text:
+                    self._record_dhan_data_api_error(f"Dhan Charts API Error {resp.status_code}: {res_text}")
+                raise RuntimeError(f"Dhan Charts API Error {resp.status_code}: {res_text}")
 
             body = resp.json()
             # Format is columnar: {"open": [...], "high": [...], "low": [...], "close": [...], "volume": [...], "timestamp": [...]}
@@ -551,4 +593,7 @@ class DhanMarketDataProvider(BaseMarketDataProvider):
             return result
 
         except Exception as e:
+            err_str = str(e)
+            if "DH-902" in err_str or "not subscribed to Data APIs" in err_str or "HTTP Status 451" in err_str:
+                self._record_dhan_data_api_error(err_str)
             raise RuntimeError(f"Dhan API historical data call failed: {e}")

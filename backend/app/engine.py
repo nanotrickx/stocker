@@ -138,9 +138,28 @@ class ExecutionEngine:
                         return False, "Dhan client is not initialized or access token is missing."
                     try:
                         profile = await dhan_broker.get_profile()
-                        if profile and profile.get("status") != "ERROR":
-                            return True, "Dhan connection is active and healthy."
-                        return False, f"Dhan API returned unhealthy state: {profile}"
+                        if not profile or profile.get("status") == "ERROR":
+                            return False, f"Dhan API returned unhealthy state: {profile}"
+                        
+                        # Verify Data API access beforehand (DH-902 check)
+                        if hasattr(dhan_broker, "test_data_api_access"):
+                            is_data_ok, data_msg = await dhan_broker.test_data_api_access()
+                            if not is_data_ok:
+                                self._set_system_state("dhan_data_api_error", data_msg)
+                                if self.telegram_bot:
+                                    try:
+                                        await self.telegram_bot.send_message(
+                                            f"🚨 <b>Dhan API Access Error (DH-902)</b>\n\n"
+                                            f"Stocker health check detected missing Data API subscription on Dhan HQ:\n"
+                                            f"• <b>Details:</b> {data_msg}\n\n"
+                                            f"💡 <b>Action Required:</b> Kindly log into your Dhan developer portal and subscribe to Data APIs so market & chart data can be fetched."
+                                        )
+                                    except Exception as te:
+                                        logger.warning(f"Failed to send Telegram alert for Dhan DH-902: {te}")
+                                return False, data_msg
+
+                        self._set_system_state("dhan_data_api_error", "")
+                        return True, "Dhan connection is active and healthy (Profile & Data API verified)."
                     except Exception as e:
                         return False, f"Dhan API connection error during health check: {e}"
 
