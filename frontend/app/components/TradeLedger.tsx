@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Trash2, ShieldAlert, Filter, ListFilter, Send } from 'lucide-react';
+import { Trash2, ShieldAlert, Filter, ListFilter, Send, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { Trade } from '../types';
 
 interface TradeLedgerProps {
@@ -9,6 +9,25 @@ interface TradeLedgerProps {
   onClear: () => void;
   onSendTelegramLedger?: (filteredTrades: Trade[]) => void;
 }
+
+type SortField =
+  | 'id'
+  | 'strategy'
+  | 'symbol'
+  | 'option_type'
+  | 'quantity'
+  | 'entry_price'
+  | 'entry_time'
+  | 'exit_price'
+  | 'exit_time'
+  | 'lot_value'
+  | 'gain_pct'
+  | 'pnl'
+  | 'status'
+  | 'mode'
+  | 'exit_reason';
+
+type SortOrder = 'asc' | 'desc';
 
 const SELECT_STYLE: React.CSSProperties = {
   background: 'var(--sub-panel-bg)',
@@ -26,6 +45,8 @@ export default function TradeLedger({ tradeHistory, onClear, onSendTelegramLedge
   const [symbolFilter, setSymbolFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
+  const [sortKey, setSortKey] = useState<SortField>('id');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
   // Resolve unique filter options dynamically from data
   const uniqueStrategies = useMemo(() => {
@@ -55,6 +76,138 @@ export default function TradeLedger({ tradeHistory, onClear, onSendTelegramLedge
     });
   }, [tradeHistory, strategyFilter, symbolFilter, statusFilter, modeFilter]);
 
+  // Sorting logic
+  const sortedTrades = useMemo(() => {
+    const list = [...filteredTrades];
+    return list.sort((a, b) => {
+      let valA: any;
+      let valB: any;
+
+      switch (sortKey) {
+        case 'id':
+          valA = a.id ?? 0;
+          valB = b.id ?? 0;
+          break;
+        case 'strategy':
+          valA = (a.strategy_name || a.strategy_id || '').toLowerCase();
+          valB = (b.strategy_name || b.strategy_id || '').toLowerCase();
+          break;
+        case 'symbol':
+          valA = (a.symbol || '').toLowerCase();
+          valB = (b.symbol || '').toLowerCase();
+          break;
+        case 'option_type':
+          valA = (a.option_type || 'EQUITY').toLowerCase();
+          valB = (b.option_type || 'EQUITY').toLowerCase();
+          break;
+        case 'quantity':
+          valA = a.quantity ?? 0;
+          valB = b.quantity ?? 0;
+          break;
+        case 'entry_price':
+          valA = a.entry_price ?? 0;
+          valB = b.entry_price ?? 0;
+          break;
+        case 'entry_time':
+          valA = a.entry_time ? new Date(a.entry_time).getTime() : 0;
+          valB = b.entry_time ? new Date(b.entry_time).getTime() : 0;
+          break;
+        case 'exit_price':
+          valA = a.exit_price ?? (sortOrder === 'asc' ? Infinity : -Infinity);
+          valB = b.exit_price ?? (sortOrder === 'asc' ? Infinity : -Infinity);
+          break;
+        case 'exit_time':
+          valA = a.exit_time ? new Date(a.exit_time).getTime() : 0;
+          valB = b.exit_time ? new Date(b.exit_time).getTime() : 0;
+          break;
+        case 'lot_value':
+          valA = (a.quantity ?? 0) * (a.entry_price ?? 0);
+          valB = (b.quantity ?? 0) * (b.entry_price ?? 0);
+          break;
+        case 'gain_pct': {
+          const lotA = (a.quantity ?? 0) * (a.entry_price ?? 0);
+          valA = lotA > 0 && a.pnl != null ? (a.pnl / lotA) * 100 : (sortOrder === 'asc' ? Infinity : -Infinity);
+          const lotB = (b.quantity ?? 0) * (b.entry_price ?? 0);
+          valB = lotB > 0 && b.pnl != null ? (b.pnl / lotB) * 100 : (sortOrder === 'asc' ? Infinity : -Infinity);
+          break;
+        }
+        case 'pnl':
+          valA = a.pnl ?? (sortOrder === 'asc' ? Infinity : -Infinity);
+          valB = b.pnl ?? (sortOrder === 'asc' ? Infinity : -Infinity);
+          break;
+        case 'status':
+          valA = (a.status || '').toLowerCase();
+          valB = (b.status || '').toLowerCase();
+          break;
+        case 'mode':
+          valA = (a.mode || '').toLowerCase();
+          valB = (b.mode || '').toLowerCase();
+          break;
+        case 'exit_reason':
+          valA = (a.exit_reason || '').toLowerCase();
+          valB = (b.exit_reason || '').toLowerCase();
+          break;
+        default:
+          valA = a.id ?? 0;
+          valB = b.id ?? 0;
+      }
+
+      if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
+      if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [filteredTrades, sortKey, sortOrder]);
+
+  const handleSort = (field: SortField) => {
+    if (sortKey === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(field);
+      const defaultDescFields: SortField[] = ['id', 'quantity', 'entry_price', 'entry_time', 'exit_price', 'exit_time', 'lot_value', 'gain_pct', 'pnl'];
+      setSortOrder(defaultDescFields.includes(field) ? 'desc' : 'asc');
+    }
+  };
+
+  const renderSortHeader = (label: string, field: SortField, align: 'left' | 'center' | 'right' = 'center') => {
+    const isActive = sortKey === field;
+    return (
+      <th
+        onClick={() => handleSort(field)}
+        style={{
+          cursor: 'pointer',
+          userSelect: 'none',
+          textAlign: align,
+          padding: '12px 10px',
+          color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+          background: isActive ? 'rgba(139, 92, 246, 0.08)' : 'transparent',
+          transition: 'all 0.15s ease',
+          whiteSpace: 'nowrap',
+        }}
+        title={`Sort by ${label} (${isActive && sortOrder === 'asc' ? 'descending' : 'ascending'})`}
+      >
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            justifyContent: align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center',
+          }}
+        >
+          <span style={{ fontWeight: isActive ? 700 : 500 }}>{label}</span>
+          {isActive ? (
+            sortOrder === 'asc' ? (
+              <ArrowUp size={13} style={{ color: '#8B5CF6', strokeWidth: 2.5 }} />
+            ) : (
+              <ArrowDown size={13} style={{ color: '#8B5CF6', strokeWidth: 2.5 }} />
+            )
+          ) : (
+            <ArrowUpDown size={12} style={{ opacity: 0.35 }} />
+          )}
+        </div>
+      </th>
+    );
+  };
+
   const fmtTime = (t?: string) => {
     if (!t) return '--';
     try {
@@ -78,14 +231,35 @@ export default function TradeLedger({ tradeHistory, onClear, onSendTelegramLedge
       {/* Header Row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
         <div>
-          <h2 style={{ fontSize: '18px', fontWeight: 700 }}>Stocker Trade History Ledger</h2>
-          <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Lists closed and active options/equity positions</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 700 }}>
+              Trade Ledger ({filteredTrades.length} {filteredTrades.length === 1 ? 'trade' : 'trades'})
+            </h2>
+            {tradeHistory.length > 0 && (
+              <span
+                style={{
+                  padding: '2px 8px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  borderRadius: '12px',
+                  background: 'rgba(139, 92, 246, 0.15)',
+                  color: '#A78BFA',
+                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                }}
+              >
+                {filteredTrades.length} / {tradeHistory.length}
+              </span>
+            )}
+          </div>
+          <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Lists closed and active options/equity positions • Click column headers to sort
+          </p>
         </div>
 
         <div style={{ display: 'flex', gap: '12px' }}>
           {onSendTelegramLedger && tradeHistory.length > 0 && (
             <button
-              onClick={() => onSendTelegramLedger(filteredTrades)}
+              onClick={() => onSendTelegramLedger(sortedTrades)}
               className="btn-glass"
               style={{
                 padding: '8px 16px',
@@ -189,32 +363,32 @@ export default function TradeLedger({ tradeHistory, onClear, onSendTelegramLedge
           <table className="options-table" style={{ fontSize: '12px' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-glass)' }}>
-                <th>ID</th>
-                <th>Strategy / Instance</th>
-                <th>Symbol</th>
-                <th>Option Type</th>
-                <th>Qty</th>
-                <th>Entry Price</th>
-                <th>Entry Time</th>
-                <th>Exit Price</th>
-                <th>Exit Time</th>
-                <th>Lot Value (₹)</th>
-                <th>Gain (%)</th>
-                <th>P&L (₹)</th>
-                <th>Status</th>
-                <th>Execution</th>
-                <th>Exit Reason</th>
-                <th>Report</th>
+                {renderSortHeader('ID', 'id', 'center')}
+                {renderSortHeader('Strategy / Instance', 'strategy', 'left')}
+                {renderSortHeader('Symbol', 'symbol', 'left')}
+                {renderSortHeader('Option Type', 'option_type', 'center')}
+                {renderSortHeader('Qty', 'quantity', 'center')}
+                {renderSortHeader('Entry Price', 'entry_price', 'center')}
+                {renderSortHeader('Entry Time', 'entry_time', 'center')}
+                {renderSortHeader('Exit Price', 'exit_price', 'center')}
+                {renderSortHeader('Exit Time', 'exit_time', 'center')}
+                {renderSortHeader('Lot Value (₹)', 'lot_value', 'center')}
+                {renderSortHeader('Gain (%)', 'gain_pct', 'center')}
+                {renderSortHeader('P&L (₹)', 'pnl', 'center')}
+                {renderSortHeader('Status', 'status', 'center')}
+                {renderSortHeader('Execution', 'mode', 'center')}
+                {renderSortHeader('Exit Reason', 'exit_reason', 'center')}
+                <th style={{ padding: '12px 10px', color: 'var(--text-secondary)', fontWeight: 500 }}>Report</th>
               </tr>
             </thead>
             <tbody>
-              {filteredTrades.map((trade) => {
+              {sortedTrades.map((trade) => {
                 const isGain = (trade.pnl || 0) >= 0;
                 return (
                   <tr key={trade.id} style={{ borderBottom: '1px solid var(--border-glass-subtle)' }}>
                     <td>#{trade.id}</td>
-                    <td style={{ fontWeight: 600 }}>{trade.strategy_name || trade.strategy_id}</td>
-                    <td style={{ fontWeight: 700, fontFamily: 'monospace' }}>{trade.symbol}</td>
+                    <td style={{ fontWeight: 600, textAlign: 'left' }}>{trade.strategy_name || trade.strategy_id}</td>
+                    <td style={{ fontWeight: 700, fontFamily: 'monospace', textAlign: 'left' }}>{trade.symbol}</td>
                     <td>{trade.option_type || 'EQUITY'}</td>
                     <td>{trade.quantity}</td>
                     <td>₹{trade.entry_price.toFixed(2)}</td>
@@ -273,6 +447,7 @@ export default function TradeLedger({ tradeHistory, onClear, onSendTelegramLedge
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
+                            margin: '0 auto',
                           }}
                         >
                           <Send size={12} />
@@ -289,3 +464,4 @@ export default function TradeLedger({ tradeHistory, onClear, onSendTelegramLedge
     </div>
   );
 }
+

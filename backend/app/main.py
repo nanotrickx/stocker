@@ -57,7 +57,12 @@ async def on_startup():
 
     # Inject bot into engine and start background loop
     engine_instance.set_telegram_bot(telegram_instance)
-    await engine_instance.start()
+    
+    # Schedule engine start after uvicorn socket binding completes
+    async def deferred_engine_start():
+        await asyncio.sleep(1.0)
+        await engine_instance.start()
+    asyncio.create_task(deferred_engine_start())
     
     # Start live streaming data broadcast task
     asyncio.create_task(broadcast_stream_task())

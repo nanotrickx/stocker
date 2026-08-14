@@ -22,8 +22,17 @@ if ! command -v ngrok &> /dev/null; then
   exit 1
 fi
 
-# Check if backend is running
-if ! curl -s http://localhost:8000/api/health > /dev/null 2>&1; then
+# Check if backend is running (retry up to 15 seconds for startup)
+BACKEND_HEALTHY=0
+for i in {1..15}; do
+  if curl -s http://127.0.0.1:8000/api/health > /dev/null 2>&1; then
+    BACKEND_HEALTHY=1
+    break
+  fi
+  sleep 1
+done
+
+if [ $BACKEND_HEALTHY -eq 0 ]; then
   echo -e "${RED}Error: Backend not running on port 8000.${NC}"
   echo -e "${YELLOW}Start Stocker first:  bash start.sh${NC}"
   exit 1
@@ -38,7 +47,7 @@ NGROK_PID=$!
 sleep 3
 
 # Extract the public URL from ngrok API
-BACKEND_URL=$(curl -s http://localhost:4040/api/tunnels 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); print(data['tunnels'][0]['public_url'])" 2>/dev/null)
+BACKEND_URL=$(curl -s http://127.0.0.1:4040/api/tunnels 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); print(data['tunnels'][0]['public_url'])" 2>/dev/null)
 
 if [ -z "$BACKEND_URL" ]; then
   echo -e "${RED}Failed to get ngrok URL. Check if ngrok is authenticated.${NC}"

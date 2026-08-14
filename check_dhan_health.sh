@@ -8,10 +8,10 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PAT
 
 WORKSPACE="/Users/shady/Content/Nanotricks/Stocker"
 LOG_FILE="$WORKSPACE/dhan_health_check.log"
-BACKEND_URL="http://localhost:8000"
-FRONTEND_URL="http://localhost:5173"
-PROXY_URL="http://localhost:9000"
-NGROK_ADMIN="http://localhost:4041"
+BACKEND_URL="http://127.0.0.1:8000"
+FRONTEND_URL="http://127.0.0.1:5173"
+PROXY_URL="http://127.0.0.1:9000"
+NGROK_ADMIN="http://127.0.0.1:4041"
 
 echo "==================================================" >> "$LOG_FILE"
 echo "$(date): Running Stocker System & Dhan API Health Checks..." >> "$LOG_FILE"
@@ -102,7 +102,7 @@ if [ $BACKEND_OK -eq 0 ] || [ $FRONTEND_OK -eq 0 ] || [ $PROXY_OK -eq 0 ] || [ $
   echo "$(date): Launching Python Backend..." >> "$LOG_FILE"
   cd "$WORKSPACE/backend"
   rm -f server.pid
-  nohup ./venv/bin/python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > server.log 2>&1 &
+  nohup ./venv/bin/python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 > server.log 2>&1 &
   echo $! > server.pid
   
   echo "$(date): Launching Frontend Dashboard..." >> "$LOG_FILE"
