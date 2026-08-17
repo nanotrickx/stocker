@@ -101,3 +101,53 @@ export interface OptionChainItem {
   ce: OptionContract;
   pe: OptionContract;
 }
+
+export interface AITechnicalAnalysis {
+  trend: string;
+  rsi: number;
+  macd_signal: string;
+  adx: number;
+  bollinger_status: string;
+  support_level: number;
+  resistance_level: number;
+}
+
+export interface AINewsItem {
+  title: string;
+  link: string;
+  sentiment: string; // "bullish", "bearish", "neutral"
+  published_at: string;
+}
+
+export interface AISwingRecommendation {
+  symbol: string;
+  verdict: 'STRONG BUY CALL' | 'BUY CALL' | 'NEUTRAL' | 'BUY PUT' | 'STRONG BUY PUT';
+  confidence_score: number; // 0-100
+  thesis: string;
+  catalysts: string[];
+  invalidation_level: number;
+  technical_analysis: AITechnicalAnalysis;
+  news_sentiment: number; // -1 to 1
+  recent_news: AINewsItem[];
+  option_recommendation?: {
+    instrument_type: string;
+    strike: number;
+    expiry: string;
+    option_type: 'CE' | 'PE';
+    estimated_premium: number;
+    delta: number;
+    target_1: number;
+    target_2: number;
+    stop_loss: number;
+    lot_size: number;
+    required_capital: number;
+  };
+}
+
+export interface AISwingConfig {
+  strategy_type: 'ai_swing_options';
+  symbols: string[];
+  option_recommendation: any;
+  risk: any;
+  action: any;
+}

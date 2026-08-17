@@ -30,7 +30,7 @@ class Strategy(SQLModel, table=True):
     id: str = Field(primary_key=True)
     name: str
     description: str = Field(default="")
-    strategy_type: str = Field(default="custom")  # 'custom' | 'orb_breakout'
+    strategy_type: str = Field(default="custom")  # 'custom' | 'orb_breakout' | 'ai_swing_options'
     active: bool = Field(default=True)             # kept for backward compat
     paper_trade: bool = Field(default=True)        # kept for backward compat
     config_json: str  # Default / template config

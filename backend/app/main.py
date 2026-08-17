@@ -14,6 +14,7 @@ from app.telegram_bot import TelegramBot
 from app.analytics import calculate_greeks, calculate_implied_volatility
 from app.market_data import BaseMarketDataProvider, KiteMarketDataProvider, SimulatedMarketDataProvider
 from app.orb_strategy import ORBStrategyEngine, DEFAULT_ORB_CONFIG
+from app.ai_swing_strategy import evaluate_stock_ai_swing, scan_ai_swing_universe, _NEWS_CACHE
 from app.broker_manager import fetch_unified_full_portfolio, fetch_unified_margins
 
 # Configure structured console logging
@@ -80,6 +81,20 @@ def _seed_default_strategies():
             "description": "Opening Range Breakout — uses the 9:15 AM candle high/low as reference. Waits for breakout, selects ATM option (₹100–200 premium), and manages ±10% risk.",
             "strategy_type": "orb_breakout",
             "config": DEFAULT_ORB_CONFIG,
+        },
+        {
+            "id": "ai_swing_options",
+            "name": "AI Swing Options Advisory",
+            "description": "Multi-factor AI swing trading strategy combining multi-timeframe technical structure (EMA 20/50/200, RSI, MACD, ADX) with financial news sentiment and monthly buffer options selection.",
+            "strategy_type": "ai_swing_options",
+            "config": {
+                "strategy_type": "ai_swing_options",
+                "symbols": ["NSE:RELIANCE", "NSE:HDFCBANK", "NSE:ICICIBANK", "NSE:SBIN", "NSE:INFY", "NSE:TCS", "NSE:TATAMOTORS", "NSE:NIFTY 50"],
+                "timeframes": {"analysis_tf": "day", "entry_trigger_tf": "60minute"},
+                "ai_filters": {"min_confidence": 65, "sentiment_weight": 35, "technical_weight": 50, "trend_weight": 15},
+                "option_selection": {"strike_selection": "ATM_OR_1OTM", "expiry_type": "MONTHLY", "target_pct": 35.0, "target2_pct": 80.0, "stop_loss_pct": 28.0, "trailing_sl": True},
+                "risk": {"max_risk_per_trade_inr": 15000.0, "max_open_swings": 4}
+            },
         },
     ]
     with Session(db_eng) as session:
@@ -1814,3 +1829,184 @@ async def websocket_endpoint(websocket: WebSocket):
         if websocket in active_websocket_connections:
             active_websocket_connections.remove(websocket)
         logger.info("WebSocket Client Disconnected.")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AI Swing Trading Advisory REST Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/ai-advisory/scan")
+async def get_ai_swing_scan(
+    sector: str = "ALL",
+    min_confidence: int = 50,
+    sentiment_filter: str = "ALL"
+):
+    """Scan universe of F&O stocks with multi-factor technicals, news sentiment, and option recommendations."""
+    try:
+        data = await scan_ai_swing_universe(
+            sector=sector,
+            min_confidence=min_confidence,
+            sentiment_filter=sentiment_filter
+        )
+        return data
+    except Exception as e:
+        logger.error(f"Error during AI swing scan: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/ai-advisory/stock/{symbol:path}")
+async def get_ai_stock_analysis(symbol: str):
+    """Deep-dive AI analysis for any specific NSE symbol."""
+    try:
+        data = await evaluate_stock_ai_swing(symbol=symbol)
+        return data
+    except Exception as e:
+        logger.error(f"Error analyzing stock {symbol}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+class AIDeployRequest(BaseModel):
+    symbol: str
+    name: str
+    option_symbol: str
+    option_type: str
+    strike_price: float
+    expiry: str
+    quantity: int
+    entry_price: float
+    target1_opt: float
+    target2_opt: float
+    sl_opt: float
+    paper_trade: bool = True
+    ai_verdict: str = "BUY CALL"
+    ai_confidence_score: int = 80
+
+@app.post("/api/ai-advisory/deploy")
+async def deploy_ai_swing_trade(
+    req: AIDeployRequest,
+    session: Session = Depends(get_session)
+):
+    """1-Click deploy an AI swing trade recommendation into a live or sandbox Trade / StrategyInstance."""
+    try:
+        instance = StrategyInstance(
+            template_id="ai_swing_options",
+            name=f"AI Swing — {req.name} ({req.option_type})",
+            symbol=req.symbol,
+            instrument_type="OPTION",
+            active=True,
+            paper_trade=req.paper_trade,
+            config_json=json.dumps({
+                "strategy_type": "ai_swing_options",
+                "ai_verdict": req.ai_verdict,
+                "ai_confidence": req.ai_confidence_score,
+                "option_symbol": req.option_symbol,
+                "strike_price": req.strike_price,
+                "expiry": req.expiry,
+                "target1_opt": req.target1_opt,
+                "target2_opt": req.target2_opt,
+                "sl_opt": req.sl_opt
+            })
+        )
+        session.add(instance)
+        session.commit()
+        session.refresh(instance)
+
+        # Create active trade record
+        trade = Trade(
+            strategy_id="ai_swing_options",
+            instance_id=instance.id,
+            symbol=req.symbol,
+            option_type=req.option_type,
+            strike_price=req.strike_price,
+            expiry=req.expiry,
+            quantity=req.quantity,
+            entry_price=req.entry_price,
+            entry_time=now_ist(),
+            status="OPEN",
+            mode="PAPER" if req.paper_trade else "LIVE",
+            pnl=0.0,
+            broker_order_id=f"AI-{int(time.time())}"
+        )
+        session.add(trade)
+        session.commit()
+        session.refresh(trade)
+
+        # Notify Telegram
+        if telegram_instance and telegram_instance.is_configured:
+            msg = (
+                f"🤖 <b>AI SWING OPTION DEPLOYED</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"<b>Stock:</b> {req.name} ({req.symbol})\n"
+                f"<b>AI Verdict:</b> {req.ai_verdict} ({req.ai_confidence_score}% Confidence)\n"
+                f"<b>Contract:</b> {req.option_symbol} (Exp: {req.expiry})\n"
+                f"<b>Entry Price:</b> ₹{req.entry_price:.2f} | <b>Qty:</b> {req.quantity}\n"
+                f"<b>Lot Capital:</b> ₹{(req.entry_price * req.quantity):.2f}\n"
+                f"<b>Target 1:</b> ₹{req.target1_opt:.2f} | <b>Target 2:</b> ₹{req.target2_opt:.2f}\n"
+                f"<b>Stop Loss:</b> ₹{req.sl_opt:.2f}\n"
+                f"<b>Mode:</b> {'🟡 SANDBOX (PAPER)' if req.paper_trade else '🟢 LIVE TRADING'}\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"⏰ {now_ist().strftime('%d %b %Y, %I:%M:%S %p IST')}"
+            )
+            await telegram_instance.send_message(msg)
+
+        return {
+            "status": "success",
+            "message": f"Successfully deployed AI Swing Option trade for {req.name}",
+            "instance_id": instance.id,
+            "trade_id": trade.id
+        }
+    except Exception as e:
+        logger.error(f"Failed to deploy AI swing trade: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+class AITelegramBroadcastRequest(BaseModel):
+    symbol: str
+    name: str
+    verdict: str
+    confidence: int
+    spot: float
+    option_symbol: str
+    expiry: str
+    estimated_premium: float
+    lot_size: int
+    lot_capital: float
+    target1: float
+    target2: float
+    sl: float
+    summary: str
+
+@app.post("/api/ai-advisory/telegram-broadcast")
+async def broadcast_ai_advisory_telegram(req: AITelegramBroadcastRequest):
+    """Broadcast an AI Swing advisory pick to Telegram."""
+    if not telegram_instance or not telegram_instance.is_configured:
+        raise HTTPException(status_code=400, detail="Telegram bot is not configured.")
+
+    verdict_emoji = "🟢" if "CALL" in req.verdict or "BUY" in req.verdict else "🔴"
+    msg = (
+        f"{verdict_emoji} <b>AI SWING TRADING ADVISORY</b> ✨\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<b>Asset:</b> {req.name} (Spot: ₹{req.spot:.2f})\n"
+        f"<b>AI Recommendation:</b> <b>{req.verdict}</b>\n"
+        f"<b>Confidence:</b> {req.confidence}% (High Conviction)\n\n"
+        f"📌 <b>Recommended Option Contract:</b>\n"
+        f"• <b>Contract:</b> {req.option_symbol}\n"
+        f"• <b>Expiry:</b> {req.expiry}\n"
+        f"• <b>Est. Premium:</b> ₹{req.estimated_premium:.2f} (Lot: {req.lot_size})\n"
+        f"• <b>Capital:</b> ₹{req.lot_capital:.2f}\n\n"
+        f"🎯 <b>Trade Roadmap:</b>\n"
+        f"• <b>Target 1:</b> ₹{req.target1:.2f} (+35%)\n"
+        f"• <b>Target 2:</b> ₹{req.target2:.2f} (+80%)\n"
+        f"• <b>Stop Loss:</b> ₹{req.sl:.2f} (-28%)\n"
+        f"• <b>Horizon:</b> 3 to 10 Trading Days\n\n"
+        f"💡 <b>AI Thesis:</b>\n"
+        f"<i>{req.summary}</i>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"⚡ <i>Stocker Multi-Factor Intelligence Engine</i>"
+    )
+    sent = await telegram_instance.send_message(msg)
+    return {"status": "success" if sent else "error", "sent": sent}
+
+@app.post("/api/ai-advisory/news-refresh")
+async def refresh_ai_news():
+    """Clear news cache and refresh."""
+    global _NEWS_CACHE
+    _NEWS_CACHE.clear()
+    return {"status": "success", "message": "News cache cleared and refreshed."}
+

@@ -41,6 +41,8 @@ import PortfolioPage from './components/PortfolioPage';
 import HistoricalChart from './components/HistoricalChart';
 import BacktestPage from './components/BacktestPage';
 import Watchlist from './components/Watchlist';
+import AISwingAdvisory from './components/AISwingAdvisory';
+import { Brain } from 'lucide-react';
 
 export default function StockerDashboard() {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -915,6 +917,14 @@ export default function StockerDashboard() {
               <span className="sidebar-item-label">Trading Algorithms</span>
             </button>
             <button 
+              onClick={() => handleSelectTab('ai_advisory')} 
+              className={`sidebar-item ${activeTab === 'ai_advisory' ? 'active' : ''}`}
+              title="AI Advisory"
+            >
+              <Brain size={18} />
+              <span className="sidebar-item-label glow-green">✨ AI Advisory</span>
+            </button>
+            <button 
               onClick={() => handleSelectTab('backtest')} 
               className={`sidebar-item ${activeTab === 'backtest' ? 'active' : ''}`}
               title="Backtest Simulator"
@@ -1456,6 +1466,11 @@ export default function StockerDashboard() {
               })
             }
           />
+        )}
+
+        {/* ================= TAB: AI ADVISORY ================= */}
+        {activeTab === 'ai_advisory' && (
+          <AISwingAdvisory onDeploy={() => handleSelectTab('dashboard')} />
         )}
       </main>
       </div>
